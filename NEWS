@@ -6,6 +6,7 @@
 ** New functionality
   - Add `--signer-file`, which is an invisible alias for `--keyring`.
     This aligns `sqv` a bit more with `sq verify`.
+  - Interpret `--output=-` to mean that the data should be sent to stdout.
 
 * Changes in 1.5
 

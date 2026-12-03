@@ -225,6 +225,23 @@ fn inline_signed_message() {
         .success()
         .stdout(predicate::eq(
             b"8E8C33FA4626337976D97978069C0C348DD82C19\n" as &[u8]));
+
+    // Write to stdout.  This mixes the verified fingerprints and the
+    // verified data.
+    Command::cargo_bin("sqv").expect("have sqv")
+        .current_dir(path::Path::new("tests").join("data"))
+        .args(&[
+            "--keyring",
+            "emmelie-dorothea-dina-samantha-awina-ed25519.pgp",
+            "--output", "-",
+            "--message",
+            "a-cypherpunks-manifesto.pgp",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::starts_with(
+            "8E8C33FA4626337976D97978069C0C348DD82C19\n\
+             A Cypherpunk's Manifesto\n"));
 }
 
 /// Verifies an cleartext-signed message.

@@ -123,8 +123,8 @@ Write to FILE.
 
 This is required when verifying an inline signed message (using \
 --message) and a cleartext signed message (using --cleartext) and is \
-forbidden when verifying a detached signature (using
---signature-file)."
+forbidden when verifying a detached signature (using \
+--signature-file).  Specify - to write to stdout."
     )]
     pub output: Option<PathBuf>,
 
