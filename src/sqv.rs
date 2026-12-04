@@ -6,6 +6,7 @@
 use std::borrow::Cow;
 use std::io::Read;
 use std::io;
+use std::path::Path;
 use std::path::PathBuf;
 use std::process::exit;
 use std::sync::OnceLock;
@@ -61,7 +62,51 @@ fn stdin(option: &'static str) -> Result<std::io::Stdin> {
     }
 }
 
-struct VHelper {
+/// Opens a file for writing.
+///
+/// Returns the file handle.
+fn open(cli: &cli::SqvCommand, filename: Option<&Path>)
+    -> Result<Box<dyn std::io::Write>>
+{
+    let file: Box<dyn io::Write> = if let Some(n) = filename {
+        if n.as_os_str().as_encoded_bytes() == b"-" {
+            Box::new(io::stdout())
+        } else {
+            let mut overwrite = cli.overwrite;
+
+            // Imply --overwrite if writing to a special file.
+            #[cfg(unix)]
+            if ! overwrite {
+                use std::os::unix::fs::FileTypeExt;
+
+                if let Ok(metadata) = std::fs::metadata(n) {
+                    let ft = metadata.file_type();
+                    if ft.is_char_device()
+                        || ft.is_block_device()
+                        || ft.is_fifo()
+                        || ft.is_socket()
+                    {
+                        overwrite = true;
+                    }
+                }
+            }
+
+            let file = std::fs::File::options()
+                .write(true)
+                .create(overwrite) // choose create() when allowing overwrite
+                .create_new(!overwrite) // else insist on new file
+                .open(n)?;
+
+            Box::new(file)
+        }
+    } else {
+        Box::new(io::stdout())
+    };
+
+    Ok(file)
+}
+
+struct VHelper<'a> {
     not_before: Option<std::time::SystemTime>,
     not_after: std::time::SystemTime,
 
@@ -69,10 +114,10 @@ struct VHelper {
     total: usize,
     threshold: usize,
 
-    keyrings: Vec<PathBuf>,
+    keyrings: &'a [PathBuf],
 }
 
-impl std::fmt::Debug for VHelper {
+impl std::fmt::Debug for VHelper<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.debug_struct("VHelper")
             .field("not_before", &self.not_before)
@@ -85,11 +130,11 @@ impl std::fmt::Debug for VHelper {
     }
 }
 
-impl VHelper {
+impl<'a> VHelper<'a> {
     fn new(threshold: usize,
            not_before: Option<std::time::SystemTime>,
            not_after: std::time::SystemTime,
-           keyrings: Vec<PathBuf>) -> Self {
+           keyrings: &'a [PathBuf]) -> Self {
         VHelper {
             not_before: not_before,
             not_after: not_after,
@@ -101,7 +146,7 @@ impl VHelper {
     }
 }
 
-impl VerificationHelper for VHelper {
+impl VerificationHelper for VHelper<'_> {
     fn get_certs(&mut self, ids: &[crate::KeyHandle]) -> Result<Vec<Cert>> {
         let mut certs = Vec::with_capacity(ids.len());
 
@@ -335,7 +380,7 @@ fn main() -> Result<()> {
         .unwrap_or_else(std::time::SystemTime::now);
 
     let not_before: Option<std::time::SystemTime> =
-        if let Some(t) = cli.not_before {
+        if let Some(ref t) = cli.not_before {
             Some(Time::parse_iso8601(&t, chrono::NaiveTime::from_hms_opt(0, 0, 0).unwrap())
                  .context(format!("Bad value passed to --not-before: {:?}", t))?
                  .into())
@@ -343,7 +388,7 @@ fn main() -> Result<()> {
             None
         };
     let not_after: std::time::SystemTime =
-        if let Some(t) = cli.not_after {
+        if let Some(ref t) = cli.not_after {
             Some(Time::parse_iso8601(&t, chrono::NaiveTime::from_hms_opt(23, 59, 59).unwrap())
                  .context(format!("Bad value passed to --not-after: {:?}", t))?
                  .into())
@@ -351,13 +396,13 @@ fn main() -> Result<()> {
             None
         }.unwrap_or(ref_time);
 
-    let h = VHelper::new(good_threshold, not_before, not_after, cli.keyring);
+    let h = VHelper::new(good_threshold, not_before, not_after, &cli.keyring);
 
     let t = cli.policy_as_of.as_ref()
         .map(|at| at.to_system_time(ref_time))
         .transpose()
         .with_context(|| format!("Error parsing --policy-as-of: {}",
-                                 cli.policy_as_of.unwrap()))?
+                                 cli.policy_as_of.as_ref().unwrap()))?
         .unwrap_or(ref_time);
 
     let mut p = sequoia_policy_config::ConfiguredStandardPolicy::at(t);
@@ -400,38 +445,7 @@ fn main() -> Result<()> {
         v.into_helper()
     } else {
         assert!(cli.message || cli.cleartext);
-        let mut sink: Box<dyn io::Write> = if let Some(n) = &cli.output {
-            if n.as_os_str().as_encoded_bytes() == b"-" {
-                Box::new(io::stdout())
-            } else {
-                let mut overwrite = cli.overwrite;
-
-                // Imply --overwrite if writing to a special file.
-                #[cfg(unix)]
-                if ! overwrite {
-                    use std::os::unix::fs::FileTypeExt;
-
-                    if let Ok(metadata) = std::fs::metadata(n) {
-                        let ft = metadata.file_type();
-                        if ft.is_char_device()
-                            || ft.is_block_device()
-                            || ft.is_fifo()
-                            || ft.is_socket()
-                        {
-                            overwrite = true;
-                        }
-                    }
-                }
-
-                Box::new(std::fs::File::options()
-                         .write(true)
-                         .create(overwrite) // choose create() when allowing overwrite
-                         .create_new(!overwrite) // else insist on new file
-                         .open(n)?)
-            }
-        } else {
-            Box::new(io::stdout())
-        };
+        let mut sink = open(&cli, cli.output.as_deref())?;
 
         let v = if cli.file.as_os_str().as_encoded_bytes() == b"-" {
             VerifierBuilder::from_reader(stdin("FILE")?)?
