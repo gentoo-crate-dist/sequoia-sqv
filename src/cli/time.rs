@@ -119,7 +119,7 @@ impl Time {
                 return Ok(Utc.from_utc_datetime(&d));
             }
         }
-        for f in &["%Y-%m-%d", "%Y-%m", "%Y-%j", "%Y%m%d", "%Y%m", "%Y%j", "%Y"]
+        for f in &["%Y-%m-%d", "%Y-%m", "%Y-%j", "%Y%j", "%Y%m%d", "%Y%m", "%Y"]
         {
             if let Ok(d) = chrono::NaiveDate::parse_from_str(s, *f) {
                 return Ok(Utc.from_utc_datetime(&d.and_time(pad_date_with)));
@@ -261,30 +261,114 @@ impl Display for Time {
 mod test {
     use super::*;
 
+    use std::time::UNIX_EPOCH;
+
     #[test]
     fn test_parse_iso8601() -> anyhow::Result<()> {
         let z = chrono::NaiveTime::from_hms_opt(0, 0, 0).unwrap();
-        Time::parse_iso8601("2017-03-04T13:25:35Z", z)?;
-        Time::parse_iso8601("2017-03-04T13:25:35+08:30", z)?;
-        Time::parse_iso8601("2017-03-04T13:25:35", z)?;
-        Time::parse_iso8601("2017-03-04T13:25Z", z)?;
-        Time::parse_iso8601("2017-03-04T13:25", z)?;
+
+        // $ TZ=UTC date "+%s" -d "2017-03-04T13:25:35Z"
+        // 1488633935
+        let t: SystemTime = Time::parse_iso8601("2017-03-04T13:25:35Z", z)?
+            .try_into()?;
+        assert_eq!(t, UNIX_EPOCH + Duration::new(1488633935, 0));
+
+        // $ TZ=UTC date "+%s" -d "2017-03-04T13:25:35+08:30"
+        // 1488603335
+        let t: SystemTime = Time::parse_iso8601("2017-03-04T13:25:35+08:30", z)?
+            .try_into()?;
+        assert_eq!(t, UNIX_EPOCH + Duration::new(1488603335, 0));
+
+        // $ TZ=UTC date  "+%s" -d "2017-03-04T13:25:35"
+        // 1488633935
+        let t: SystemTime = Time::parse_iso8601("2017-03-04T13:25:35", z)?
+            .try_into()?;
+        assert_eq!(t, UNIX_EPOCH + Duration::new(1488633935, 0));
+
+        // $ TZ=UTC date "+%s" -d "2017-03-04T13:25Z"
+        // 1488633900
+        let t: SystemTime = Time::parse_iso8601("2017-03-04T13:25Z", z)?
+            .try_into()?;
+        assert_eq!(t, UNIX_EPOCH + Duration::new(1488633900, 0));
+
+        // $ TZ=UTC date "+%s" -d "2017-03-04T13:25"
+        // 1488633900
+        let t: SystemTime = Time::parse_iso8601("2017-03-04T13:25", z)?
+            .try_into()?;
+        assert_eq!(t, UNIX_EPOCH + Duration::new(1488633900, 0));
+
         // CliTime::parse_iso8601("2017-03-04T13Z", z)?; // XXX: chrono doesn't like
         // CliTime::parse_iso8601("2017-03-04T13", z)?; // ditto
-        Time::parse_iso8601("2017-03-04", z)?;
+
+        // $ TZ=UTC date "+%s" -d "2017-03-04"
+        // 1488585600
+        let t: SystemTime = Time::parse_iso8601("2017-03-04", z)?
+            .try_into()?;
+        assert_eq!(t, UNIX_EPOCH + Duration::new(1488585600, 0));
+
         // CliTime::parse_iso8601("2017-03", z)?; // ditto
-        Time::parse_iso8601("2017-031", z)?;
-        Time::parse_iso8601("20170304T132535Z", z)?;
-        Time::parse_iso8601("20170304T132535+0830", z)?;
-        Time::parse_iso8601("20170304T132535", z)?;
-        Time::parse_iso8601("20170304T1325Z", z)?;
-        Time::parse_iso8601("20170304T1325", z)?;
+
+        // $ TZ=UTC date "+%s" -d "2017-01-31"
+        // 1485820800
+        let t: SystemTime = Time::parse_iso8601("2017-031", z)?
+            .try_into()?;
+        assert_eq!(t, UNIX_EPOCH + Duration::new(1485820800, 0));
+
+        // $ TZ=UTC date "+%s" -d "2017-03-04T13:25:35Z"
+        // 1488633935
+        let t: SystemTime = Time::parse_iso8601("20170304T132535Z", z)?
+            .try_into()?;
+        assert_eq!(t, UNIX_EPOCH + Duration::new(1488633935, 0));
+
+        // $ TZ=UTC date "+%s"-d "2017-03-04T13:25:35+08:30"
+        // 1488603335
+        let t: SystemTime = Time::parse_iso8601("20170304T132535+0830", z)?
+            .try_into()?;
+        assert_eq!(t, UNIX_EPOCH + Duration::new(1488603335, 0));
+
+        // $ TZ=UTC date "+%s" -d "2017-03-04T13:25:35"
+        // 1488633935
+        let t: SystemTime = Time::parse_iso8601("20170304T132535", z)?
+            .try_into()?;
+        assert_eq!(t, UNIX_EPOCH + Duration::new(1488633935, 0));
+
+        // $ TZ=UTC date "+%s" -d "2017-03-04T13:25Z"
+        // 1488633900
+        let t: SystemTime = Time::parse_iso8601("20170304T1325Z", z)?
+            .try_into()?;
+        assert_eq!(t, UNIX_EPOCH + Duration::new(1488633900, 0));
+
+        // $ TZ=UTC date "+%s" -d "2017-03-04T13:25"
+        // 1488633900
+        let t: SystemTime = Time::parse_iso8601("20170304T1325", z)?
+            .try_into()?;
+        assert_eq!(t, UNIX_EPOCH + Duration::new(1488633900, 0));
+
         // CliTime::parse_iso8601("20170304T13Z", z)?; // ditto
         // CliTime::parse_iso8601("20170304T13", z)?; // ditto
-        Time::parse_iso8601("20170304", z)?;
+
+        // $ TZ=UTC date "+%s" -d "2017-03-04"
+        // 1488585600
+        let t: SystemTime = Time::parse_iso8601("20170304", z)?
+            .try_into()?;
+        assert_eq!(t, UNIX_EPOCH + Duration::new(1488585600, 0));
+
         // CliTime::parse_iso8601("201703", z)?; // ditto
-        Time::parse_iso8601("2017031", z)?;
+
+        // TZ=UTC date "+%s" -d "2017-01-31"
+        // 1485820800
+        let t: SystemTime = Time::parse_iso8601("2017031", z)?
+            .try_into()?;
+        assert_eq!(t, UNIX_EPOCH + Duration::new(1485820800, 0));
+
+        // TZ=UTC date "+%s" -d "2017-02-01"
+        // 1485907200
+        let t: SystemTime = Time::parse_iso8601("2017032", z)?
+            .try_into()?;
+        assert_eq!(t, UNIX_EPOCH + Duration::new(1485907200, 0));
+
         // CliTime::parse_iso8601("2017", z)?; // ditto
+
         Ok(())
     }
 
