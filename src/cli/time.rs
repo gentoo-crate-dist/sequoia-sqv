@@ -91,7 +91,7 @@ impl Time {
     }
 
     /// Parses the given string depicting a ISO 8601 timestamp.
-    fn parse_iso8601(
+    pub fn parse_iso8601(
         s: &str,
         pad_date_with: chrono::NaiveTime,
     ) -> anyhow::Result<DateTime<Utc>> {

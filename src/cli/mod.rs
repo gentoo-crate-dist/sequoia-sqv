@@ -4,7 +4,7 @@ use clap::{Command, CommandFactory, Parser};
 
 use sequoia_policy_config::ConfiguredStandardPolicy;
 
-mod time;
+pub mod time;
 
 // The argument parser.
 pub fn build() -> Command {
