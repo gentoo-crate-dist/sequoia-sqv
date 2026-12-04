@@ -7,6 +7,10 @@
   - Add `--signer-file`, which is an invisible alias for `--keyring`.
     This aligns `sqv` a bit more with `sq verify`.
   - Interpret `--output=-` to mean that the data should be sent to stdout.
+  - Add the `--verification-output` option that controls where the
+    list of certificates that signed the data should be written.  This
+    defaults to stdout.  This destination and the destination passed
+    to `--output` must not both be stdout or the same regular file.
 
 * Changes in 1.5
 

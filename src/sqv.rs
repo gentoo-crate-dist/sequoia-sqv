@@ -62,15 +62,30 @@ fn stdin(option: &'static str) -> Result<std::io::Stdin> {
     }
 }
 
+enum FileInfo {
+    Stdout,
+    // On Unix: a regular file's device id and inode.  (Devices like
+    // /dev/null return Unknown.)
+    Metadata(u64, u64),
+    Unknown,
+}
+
+impl FileInfo {
+    fn is_stdout(&self) -> bool {
+        matches!(self, FileInfo::Stdout)
+    }
+}
+
 /// Opens a file for writing.
 ///
-/// Returns the file handle.
+/// Returns the file handle as well as some information about the
+/// file.
 fn open(cli: &cli::SqvCommand, filename: Option<&Path>)
-    -> Result<Box<dyn std::io::Write>>
+    -> Result<(FileInfo, Box<dyn std::io::Write>)>
 {
-    let file: Box<dyn io::Write> = if let Some(n) = filename {
+    let file: (FileInfo, Box<dyn io::Write>) = if let Some(n) = filename {
         if n.as_os_str().as_encoded_bytes() == b"-" {
-            Box::new(io::stdout())
+            (FileInfo::Stdout, Box::new(io::stdout()))
         } else {
             let mut overwrite = cli.overwrite;
 
@@ -95,12 +110,28 @@ fn open(cli: &cli::SqvCommand, filename: Option<&Path>)
                 .write(true)
                 .create(overwrite) // choose create() when allowing overwrite
                 .create_new(!overwrite) // else insist on new file
-                .open(n)?;
+                .open(n)
+                .with_context(|| {
+                    format!("Opening {}", n.display())
+                })?;
 
-            Box::new(file)
+            let mut file_info = FileInfo::Unknown;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+
+                if let Ok(metadata) = file.metadata() {
+                    if metadata.is_file() {
+                        file_info = FileInfo::Metadata(
+                            metadata.dev(), metadata.ino());
+                    }
+                }
+            }
+
+            (file_info, Box::new(file))
         }
     } else {
-        Box::new(io::stdout())
+        (FileInfo::Stdout, Box::new(io::stdout()))
     };
 
     Ok(file)
@@ -115,6 +146,8 @@ struct VHelper<'a> {
     threshold: usize,
 
     keyrings: &'a [PathBuf],
+
+    verification_output: Box<dyn std::io::Write>,
 }
 
 impl std::fmt::Debug for VHelper<'_> {
@@ -134,7 +167,10 @@ impl<'a> VHelper<'a> {
     fn new(threshold: usize,
            not_before: Option<std::time::SystemTime>,
            not_after: std::time::SystemTime,
-           keyrings: &'a [PathBuf]) -> Self {
+           keyrings: &'a [PathBuf],
+           verification_output: Box<dyn std::io::Write>)
+        -> Self
+    {
         VHelper {
             not_before: not_before,
             not_after: not_after,
@@ -142,6 +178,7 @@ impl<'a> VHelper<'a> {
             total: 0,
             threshold: threshold,
             keyrings: keyrings,
+            verification_output,
         }
     }
 }
@@ -336,7 +373,7 @@ impl VerificationHelper for VHelper<'_> {
 
         self.good = signers.len();
         for signer in signers {
-            println!("{:X}", signer);
+            writeln!(self.verification_output, "{:X}", signer)?;
         }
 
         Ok(())
@@ -396,7 +433,11 @@ fn main() -> Result<()> {
             None
         }.unwrap_or(ref_time);
 
-    let h = VHelper::new(good_threshold, not_before, not_after, &cli.keyring);
+    let (verification_output_info, verification_output)
+        = open(&cli, cli.verification_output.as_deref())?;
+
+    let h = VHelper::new(good_threshold, not_before, not_after, &cli.keyring,
+                         verification_output);
 
     let t = cli.policy_as_of.as_ref()
         .map(|at| at.to_system_time(ref_time))
@@ -445,7 +486,46 @@ fn main() -> Result<()> {
         v.into_helper()
     } else {
         assert!(cli.message || cli.cleartext);
-        let mut sink = open(&cli, cli.output.as_deref())?;
+        let (info, mut sink) = open(&cli, cli.output.as_deref())?;
+
+        if verification_output_info.is_stdout() && info.is_stdout() {
+            return Err(anyhow::anyhow!("\
+                The verified data (--output) and the verification \
+                information (--verification-output) must not both be \
+                written to stdout."));
+        } else if let FileInfo::Metadata(v_dev, v_info)
+            = verification_output_info
+        {
+            if let FileInfo::Metadata(o_dev, o_info) = info {
+                if v_dev == o_dev && v_info == o_info {
+                    return Err(anyhow::anyhow!(
+                        "The verified data (--output{}{}) and the verification \
+                         information (--verification-output{}{}) must not be \
+                         written to the same file.",
+                        if cli.output.is_some() {
+                            "="
+                        } else {
+                            ""
+                        },
+                        if let Some(f) = cli.output.as_ref() {
+                            f.display().to_string()
+                        } else {
+                            "".into()
+                        },
+                        if cli.verification_output.is_some() {
+                            "="
+                        } else {
+                            ""
+                        },
+                        if let Some(f) = cli.verification_output.as_ref() {
+                            f.display().to_string()
+                        } else {
+                            "".into()
+                        },
+                    ));
+                }
+            }
+        }
 
         let v = if cli.file.as_os_str().as_encoded_bytes() == b"-" {
             VerifierBuilder::from_reader(stdin("FILE")?)?

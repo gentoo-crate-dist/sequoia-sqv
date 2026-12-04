@@ -124,9 +124,29 @@ Write to FILE.
 This is required when verifying an inline signed message (using \
 --message) and a cleartext signed message (using --cleartext) and is \
 forbidden when verifying a detached signature (using \
---signature-file).  Specify - to write to stdout."
+--signature-file).  Specify - to write to stdout.
+
+As mixing the verification information and the verified data can lead \
+to security vulnerabilities, this and the destination passed to \
+--verification-output must not both be stdout or both be the same \
+regular file."
     )]
     pub output: Option<PathBuf>,
+
+    #[clap(
+        long,
+        value_name = "FILE",
+        help = "Write to verification information to FILE",
+        long_help = "\
+Write verification information to to FILE.
+
+sqv writes the list of the fingerprints of the certificates that verified \
+the signature to this file.  This defaults to stdout.  As mixing the \
+verification information and the verified data can lead to security \
+vulnerabilities, this and the destination passed to --output must not \
+both be stdout or both be the same regular file."
+    )]
+    pub verification_output: Option<PathBuf>,
 
     #[clap(
         long,

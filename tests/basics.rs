@@ -225,23 +225,6 @@ fn inline_signed_message() {
         .success()
         .stdout(predicate::eq(
             b"8E8C33FA4626337976D97978069C0C348DD82C19\n" as &[u8]));
-
-    // Write to stdout.  This mixes the verified fingerprints and the
-    // verified data.
-    Command::cargo_bin("sqv").expect("have sqv")
-        .current_dir(path::Path::new("tests").join("data"))
-        .args(&[
-            "--keyring",
-            "emmelie-dorothea-dina-samantha-awina-ed25519.pgp",
-            "--output", "-",
-            "--message",
-            "a-cypherpunks-manifesto.pgp",
-        ])
-        .assert()
-        .success()
-        .stdout(predicate::str::starts_with(
-            "8E8C33FA4626337976D97978069C0C348DD82C19\n\
-             A Cypherpunk's Manifesto\n"));
 }
 
 /// Verifies an cleartext-signed message.
@@ -386,4 +369,128 @@ fn signer_file() {
         .success()
         .stdout(predicate::eq(
             b"8E8C33FA4626337976D97978069C0C348DD82C19\n" as &[u8]));
+}
+
+/// Test --verification-output.
+#[test]
+fn verification_output() {
+    let p = tempfile::tempdir().unwrap();
+    let data = p.path().join("data.txt").display().to_string();
+    let verification = p.path().join("verification.txt").display().to_string();
+
+    // --output to stdout, --verification-output to a file.
+    Command::cargo_bin("sqv").expect("have sqv")
+        .current_dir(path::Path::new("tests").join("data"))
+        .args(&[
+            "--keyring",
+            "emmelie-dorothea-dina-samantha-awina-ed25519.pgp",
+            "--output", "-",
+            "--verification-output", &verification,
+            "--message",
+            "a-cypherpunks-manifesto.pgp",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::starts_with("A Cypherpunk's Manifesto\n"));
+    let verification_output = std::fs::read(&verification)
+        .expect("can read file");
+    assert!(
+        predicate::eq(b"8E8C33FA4626337976D97978069C0C348DD82C19\n" as &[u8])
+            .eval(&verification_output[..]));
+
+    // --output and --verification-output go to files.
+    Command::cargo_bin("sqv").expect("have sqv")
+        .current_dir(path::Path::new("tests").join("data"))
+        .args(&[
+            "--overwrite",
+            "--keyring",
+            "emmelie-dorothea-dina-samantha-awina-ed25519.pgp",
+            "--output", &data,
+            "--verification-output", &verification,
+            "--message",
+            "a-cypherpunks-manifesto.pgp",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::eq(b"" as &[u8]));
+
+    let data_output = std::fs::read(&data).expect("can read file");
+    assert!(
+        predicate::str::starts_with("A Cypherpunk's Manifesto\n")
+            .eval(&String::from_utf8_lossy(&data_output)));
+    let verification_output = std::fs::read(&verification)
+        .expect("can read file");
+    assert!(
+        predicate::eq(b"8E8C33FA4626337976D97978069C0C348DD82C19\n" as &[u8])
+            .eval(&verification_output[..]));
+
+    // --output goes to a file, --verification-output goes to stdout.
+    Command::cargo_bin("sqv").expect("have sqv")
+        .current_dir(path::Path::new("tests").join("data"))
+        .args(&[
+            "--overwrite",
+            "--keyring",
+            "emmelie-dorothea-dina-samantha-awina-ed25519.pgp",
+            "--output", &data,
+            "--verification-output", "-",
+            "--message",
+            "a-cypherpunks-manifesto.pgp",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::eq(b"8E8C33FA4626337976D97978069C0C348DD82C19\n" as &[u8]));
+
+    let data_output = std::fs::read(&data).expect("can read file");
+    assert!(
+        predicate::str::starts_with("A Cypherpunk's Manifesto\n")
+            .eval(&String::from_utf8_lossy(&data_output)));
+
+    // Sending both --output and --verification-output to stdout is
+    // not allowed.
+    Command::cargo_bin("sqv").expect("have sqv")
+        .current_dir(path::Path::new("tests").join("data"))
+        .args(&[
+            "--overwrite",
+            "--keyring",
+            "emmelie-dorothea-dina-samantha-awina-ed25519.pgp",
+            "--output", "-",
+            "--verification-output", "-",
+            "--message",
+            "a-cypherpunks-manifesto.pgp",
+        ])
+        .assert()
+        .failure();
+
+    // Sending both --output and --verification-output to the same
+    // regular file is not allowed.
+    Command::cargo_bin("sqv").expect("have sqv")
+        .current_dir(path::Path::new("tests").join("data"))
+        .args(&[
+            "--overwrite",
+            "--keyring",
+            "emmelie-dorothea-dina-samantha-awina-ed25519.pgp",
+            "--output", &data,
+            "--verification-output", &data,
+            "--message",
+            "a-cypherpunks-manifesto.pgp",
+        ])
+        .assert()
+        .failure();
+
+    // Sending both --output and --verification-output to the same
+    // device is allowed.
+    Command::cargo_bin("sqv").expect("have sqv")
+        .current_dir(path::Path::new("tests").join("data"))
+        .args(&[
+            "--overwrite",
+            "--keyring",
+            "emmelie-dorothea-dina-samantha-awina-ed25519.pgp",
+            "--output", "/dev/null",
+            "--verification-output", "/dev/null",
+            "--message",
+            "a-cypherpunks-manifesto.pgp",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::eq(b"" as &[u8]));
 }
