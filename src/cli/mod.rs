@@ -159,6 +159,9 @@ forbidden when verifying a detached signature (using
     #[clap(
         long,
         value_name = "FILE",
+        // Add an invisible alias that makes sqv look a tiny bit more
+        // like sq verify.
+        alias = "signer-file",
         required = true)]
     pub keyring: Vec<PathBuf>,
 
