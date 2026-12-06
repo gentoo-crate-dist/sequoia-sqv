@@ -37,6 +37,10 @@ use crate::openpgp::parse::stream::{
     VerifierBuilder,
 };
 use crate::openpgp::cert::prelude::*;
+use openpgp::armor::Kind;
+use openpgp::armor::ReaderMode;
+use openpgp::parse::Dearmor;
+use openpgp::parse::PacketParserBuilder;
 
 mod cli;
 use cli::time::Time;
@@ -484,6 +488,34 @@ fn main() -> Result<()> {
         } else {
             v.verify_file(data)?;
         }
+
+        // We parsed the detached signature.  See if there is another
+        // signature.
+        let reader = v.reader();
+        if let Some(reader) = reader {
+            let ppr = PacketParserBuilder::from_buffered_reader(reader)
+                .and_then(
+                    |builder| builder
+                        .dearmor(Dearmor::Enabled(
+                            ReaderMode::Tolerant(Some(Kind::Signature))))
+                        .build());
+            if let Ok(PacketParserResult::Some(_)) = ppr {
+                eprintln!(
+                    "WARNING: The signature file ({}) contains multiple \
+                     ASCII-armored signature blocks.  sqv only considers \
+                     the first valid ASCII-armored signature block.  This \
+                     could be a signature smuggling attack.  Double check \
+                     the signer's certificate.  If these are your \
+                     signatures, consider merging them into a single \
+                     ASCII-armored signature block using `sq packet join`.",
+                    if let Some(filename) = cli.detached {
+                        filename.display().to_string()
+                    } else {
+                        "stdin".into()
+                    });
+            }
+        }
+
         v.into_helper()
     } else {
         assert!(cli.message || cli.cleartext);
@@ -560,6 +592,29 @@ fn main() -> Result<()> {
         io::copy(&mut v, &mut sink)?;
 
         type_check(&v)?;
+
+        // We parsed the signed message.  See if there is another
+        // message.
+        let reader = v.reader();
+        if let Some(reader) = reader {
+            let ppr = PacketParserBuilder::from_buffered_reader(reader)
+                .and_then(
+                    |builder| builder
+                        .dearmor(Dearmor::Enabled(ReaderMode::Tolerant(None)))
+                        .build());
+            if let Ok(PacketParserResult::Some(_)) = ppr {
+                eprintln!(
+                    "WARNING: The input file ({}) contains multiple \
+                     inline signed messages.  sqv only considers \
+                     the first valid inline signed message.  This \
+                     could be a signature smuggling attack.  Double check \
+                     the signer's certificate.  If these are your \
+                     signatures, consider merging them into a single \
+                     inline signed message using \
+                     `sq sign --message --merge FILE1 FILE2`.",
+                    cli.file.display());
+            }
+        }
 
         v.into_helper()
     };

@@ -522,3 +522,101 @@ fn verification_output() {
         .success()
         .stdout(predicate::eq(b"" as &[u8]));
 }
+
+/// Test multiple ASCII-armor blocks.
+#[test]
+fn multiple_ascii_armor_blocks_message() {
+    let data = path::Path::new("tests")
+        .join("data")
+        .join("a-cypherpunks-manifesto.pgp");
+    let data = std::fs::read(&data).expect("can read test data");
+
+    assert!(predicate::str::starts_with("-----BEGIN PGP MESSAGE-----\n")
+            .eval(&String::from_utf8_lossy(&data)));
+
+    let mut message = data.clone();
+
+    Command::cargo_bin("sqv").expect("have sqv")
+        .current_dir(path::Path::new("tests").join("data"))
+        .args(&[
+            "--overwrite",
+            "--keyring",
+            "emmelie-dorothea-dina-samantha-awina-ed25519.pgp",
+            "--output", "/dev/null",
+            "--verification-output", "/dev/null",
+            "--message", "-",
+        ])
+        .write_stdin(message.clone())
+        .assert()
+        .success()
+        .stdout(predicate::eq(b"" as &[u8]))
+        .stderr(predicate::eq(b"" as &[u8]));
+
+    // Add a second copy.  This should cause a warning.
+    message.push(b'\n');
+    message.extend_from_slice(&data);
+
+    Command::cargo_bin("sqv").expect("have sqv")
+        .current_dir(path::Path::new("tests").join("data"))
+        .args(&[
+            "--overwrite",
+            "--keyring",
+            "emmelie-dorothea-dina-samantha-awina-ed25519.pgp",
+            "--output", "/dev/null",
+            "--verification-output", "/dev/null",
+            "--message", "-",
+        ])
+        .write_stdin(message)
+        .assert()
+        .success()
+        .stdout(predicate::eq(b"" as &[u8]))
+        .stderr(predicate::str::starts_with("WARNING: "));
+}
+
+/// Test multiple ASCII-armor blocks.
+#[test]
+fn multiple_ascii_armor_blocks_signature() {
+    let data = path::Path::new("tests")
+        .join("data")
+        .join("a-cypherpunks-manifesto.txt.ed25519.sig");
+    let data = std::fs::read(&data).expect("can read test data");
+
+    assert!(predicate::str::starts_with("-----BEGIN PGP SIGNATURE-----\n")
+            .eval(&String::from_utf8_lossy(&data)));
+
+    let mut sig = data.clone();
+
+    Command::cargo_bin("sqv").expect("have sqv")
+        .current_dir(path::Path::new("tests").join("data"))
+        .args(&[
+            "--keyring",
+            "emmelie-dorothea-dina-samantha-awina-ed25519.pgp",
+            "--signature-file=-",
+            "a-cypherpunks-manifesto.txt",
+        ])
+        .write_stdin(sig.clone())
+        .assert()
+        .success()
+        .stdout(predicate::eq(
+            b"8E8C33FA4626337976D97978069C0C348DD82C19\n" as &[u8]))
+        .stderr(predicate::eq(b"" as &[u8]));
+
+    // Add a second copy.  This should cause a warning.
+    sig.push(b'\n');
+    sig.extend_from_slice(&data);
+
+    Command::cargo_bin("sqv").expect("have sqv")
+        .current_dir(path::Path::new("tests").join("data"))
+        .args(&[
+            "--keyring",
+            "emmelie-dorothea-dina-samantha-awina-ed25519.pgp",
+            "--signature-file=-",
+            "a-cypherpunks-manifesto.txt",
+        ])
+        .write_stdin(sig)
+        .assert()
+        .success()
+        .stdout(predicate::eq(
+            b"8E8C33FA4626337976D97978069C0C348DD82C19\n" as &[u8]))
+        .stderr(predicate::str::starts_with("WARNING: "));
+}
