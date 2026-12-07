@@ -159,6 +159,20 @@ fn inline_signed_message() {
         .stdout(predicate::eq(
             b"8E8C33FA4626337976D97978069C0C348DD82C19\n" as &[u8]));
 
+    // Make sure --cleartext rejects inline signed messages.
+    Command::cargo_bin("sqv").expect("have sqv")
+        .current_dir(path::Path::new("tests").join("data"))
+        .args(&[
+            "--overwrite",
+            "--keyring",
+            "emmelie-dorothea-dina-samantha-awina-ed25519.pgp",
+            "--output", &auth,
+            "--cleartext",
+            "a-cypherpunks-manifesto.pgp",
+        ])
+        .assert()
+        .failure();
+
     let reference = path::Path::new("tests").join("data")
         .join("a-cypherpunks-manifesto.txt");
     assert_eq!(std::fs::read(&auth).unwrap(),
@@ -246,6 +260,20 @@ fn cleartext_signed_message() {
         .success()
         .stdout(predicate::eq(
             b"8E8C33FA4626337976D97978069C0C348DD82C19\n" as &[u8]));
+
+    // Make sure --message rejects cleartext signed messages.
+    Command::cargo_bin("sqv").expect("have sqv")
+        .current_dir(path::Path::new("tests").join("data"))
+        .args(&[
+            "--overwrite",
+            "--keyring",
+            "emmelie-dorothea-dina-samantha-awina-ed25519.pgp",
+            "--output", &auth,
+            "--message",
+            "a-cypherpunks-manifesto.csf",
+        ])
+        .assert()
+        .failure();
 
     // Read the message from stdin.
     Command::cargo_bin("sqv").expect("have sqv")

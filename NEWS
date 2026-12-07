@@ -11,6 +11,11 @@
     list of certificates that signed the data should be written.  This
     defaults to stdout.  This destination and the destination passed
     to `--output` must not both be stdout or the same regular file.
+** Notable fixes
+  - Check for a type confusion attack.  If the user asked to check an
+    inline signed message and we got a cleartext signed message,
+    abort.  Likewise if the user asked to check a cleartext signed
+    message and we got an inline signed message, abort.
 
 * Changes in 1.5
 

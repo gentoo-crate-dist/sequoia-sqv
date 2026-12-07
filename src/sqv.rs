@@ -33,6 +33,7 @@ use crate::openpgp::parse::stream::{
     VerificationHelper,
     GoodChecksum,
     VerificationError,
+    Verifier,
     VerifierBuilder,
 };
 use crate::openpgp::cert::prelude::*;
@@ -533,7 +534,33 @@ fn main() -> Result<()> {
             VerifierBuilder::from_file(&cli.file)?
         };
         let mut v = v.with_policy(&p, Some(ref_time), h)?;
+
+        let type_check = |v: &Verifier<_>| {
+            if let Some(csf) = v.processing_csf_message() {
+                if cli.message && csf {
+                    return Err(anyhow::anyhow!(
+                        "Found a cleartext signed message, but you asked to \
+                         check an inline signed message using --message.  \
+                         If this is unexpected, this is could be a type \
+                         confusion attack."));
+                }
+                if cli.cleartext && ! csf {
+                    return Err(anyhow::anyhow!(
+                        "Found an inline signed message, but you asked to \
+                         check a cleartext signed message using --cleartext.  \
+                         If this is unexpected, this is could be a type \
+                         confusion attack."));
+                }
+            }
+
+            Ok(())
+        };
+        type_check(&v)?;
+
         io::copy(&mut v, &mut sink)?;
+
+        type_check(&v)?;
+
         v.into_helper()
     };
 
